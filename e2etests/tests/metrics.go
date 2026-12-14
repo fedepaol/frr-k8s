@@ -128,13 +128,9 @@ var _ = ginkgo.Describe("Metrics", func() {
 		pods, err := k8s.FRRK8sPods(cs)
 		Expect(err).NotTo(HaveOccurred())
 
-		// Establishing a session need not send a route refresh. Request one on
-		// the measured nodes before asserting their sent-message counters.
-		ginkgo.By("requesting inbound BGP route refreshes")
-		refresh := "clear bgp * soft in"
-		if p.vrf != "" {
-			refresh = fmt.Sprintf("clear bgp vrf %s * soft in", p.vrf)
-		}
+		// Rebuild the sessions so FRR creates fresh update groups from the
+		// current route-maps before counters are asserted.
+		ginkgo.By("rebuilding BGP sessions")
 		selectors := labelsForPeers(frrs, p.ipFamily)
 		for _, pod := range pods {
 			Eventually(func() error {
@@ -149,8 +145,23 @@ var _ = ginkgo.Describe("Metrics", func() {
 				}
 				return nil
 			}, time.Minute, time.Second).ShouldNot(HaveOccurred())
-			out, err := executor.ForPod(pod.Namespace, pod.Name, k8s.FRRContainerName).Exec("vtysh", "-d", "bgpd", "-c", refresh)
-			Expect(err).NotTo(HaveOccurred(), "requesting route refresh on %s with %q: %s", pod.Name, refresh, out)
+			err := resetBGPSessions(executor.ForPod(pod.Namespace, pod.Name, k8s.FRRContainerName), p.vrf)
+			Expect(err).NotTo(HaveOccurred(), "resetting BGP sessions on %s", pod.Name)
+		}
+		for _, pod := range pods {
+			Eventually(func() error {
+				podMetrics, err := forPod(promPod, pod)
+				if err != nil {
+					return err
+				}
+				for _, selector := range selectors {
+					if err := metrics.ValidateGaugeValue(1, "frrk8s_bgp_session_up", selector.labelsBGP, podMetrics); err != nil {
+						return err
+					}
+				}
+				return nil
+			}, time.Minute, time.Second).ShouldNot(HaveOccurred(),
+				"BGP session on pod %s did not recover after reset", pod.Name)
 		}
 
 		ginkgo.By("validating")
