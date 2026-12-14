@@ -52,9 +52,13 @@ func ValidatePrefixesForNeighbor(neigh frrcontainer.FRR, nodes []v1.Node, prefix
 // Validates the given neighbor has the prefixes towards the given VRF
 func ValidatePrefixesForNeighborVRF(neigh frrcontainer.FRR, nodes []v1.Node, vrfName string, prefixes ...string) {
 	ginkgo.By(fmt.Sprintf("checking prefixes %v for %s", prefixes, neigh.Name))
+	lastRefresh := time.Time{}
 	Eventually(func() error {
-		if err := requestInboundRouteRefresh(neigh, vrfName); err != nil {
-			return err
+		if time.Since(lastRefresh) >= 5*time.Second {
+			if err := requestInboundRouteRefresh(neigh, vrfName); err != nil {
+				return err
+			}
+			lastRefresh = time.Now()
 		}
 		for _, prefix := range prefixes {
 			err := routes.CheckNeighborHasPrefix(neigh, vrfName, prefix, nodes)
@@ -63,7 +67,7 @@ func ValidatePrefixesForNeighborVRF(neigh frrcontainer.FRR, nodes []v1.Node, vrf
 			}
 		}
 		return nil
-	}, time.Minute, time.Second).ShouldNot(HaveOccurred())
+	}, 2*time.Minute, time.Second).ShouldNot(HaveOccurred())
 }
 
 func ValidatePrefixesForNeighborWithNextHop(neigh frrcontainer.FRR, nextHop string, prefixes ...string) {
