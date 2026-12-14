@@ -8,9 +8,11 @@ import (
 	"time"
 
 	frrk8sv1beta1 "github.com/metallb/frr-k8s/api/v1beta1"
+	"github.com/metallb/frrk8stests/pkg/k8s"
 	"github.com/metallb/frrk8stests/pkg/routes"
 	"github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"go.universe.tf/e2etest/pkg/executor"
 	"go.universe.tf/e2etest/pkg/frr"
 	frrcontainer "go.universe.tf/e2etest/pkg/frr/container"
 	"go.universe.tf/e2etest/pkg/ipfamily"
@@ -49,6 +51,7 @@ func ValidatePrefixesForNeighbor(neigh frrcontainer.FRR, nodes []v1.Node, prefix
 
 // Validates the given neighbor has the prefixes towards the given VRF
 func ValidatePrefixesForNeighborVRF(neigh frrcontainer.FRR, nodes []v1.Node, vrfName string, prefixes ...string) {
+	requestInboundRouteRefresh(neigh, vrfName)
 	ginkgo.By(fmt.Sprintf("checking prefixes %v for %s", prefixes, neigh.Name))
 	Eventually(func() error {
 		for _, prefix := range prefixes {
@@ -62,6 +65,7 @@ func ValidatePrefixesForNeighborVRF(neigh frrcontainer.FRR, nodes []v1.Node, vrf
 }
 
 func ValidatePrefixesForNeighborWithNextHop(neigh frrcontainer.FRR, nextHop string, prefixes ...string) {
+	requestInboundRouteRefresh(neigh, neigh.RouterConfig.VRF)
 	ginkgo.By(fmt.Sprintf("checking prefixes %v for %s with next hop %s", prefixes, neigh.Name, nextHop))
 	Eventually(func() error {
 		for _, prefix := range prefixes {
@@ -96,6 +100,7 @@ func ValidateNeighborNoPrefixesVRF(neigh frrcontainer.FRR, nodes []v1.Node, vrfN
 }
 
 func ValidateNeighborCommunityPrefixes(neigh frrcontainer.FRR, community string, prefixes []string, ipfam ipfamily.Family) {
+	requestInboundRouteRefresh(neigh, neigh.RouterConfig.VRF)
 	Eventually(func() error {
 		routes, err := frr.RoutesForCommunity(neigh, community, ipfam)
 		if err != nil {
@@ -124,6 +129,9 @@ func ValidateNeighborCommunityPrefixes(neigh frrcontainer.FRR, community string,
 }
 
 func ValidateNodesHaveRoutesVRF(pods []*v1.Pod, neigh frrcontainer.FRR, vrf string, prefixes ...string) {
+	for _, pod := range pods {
+		requestInboundRouteRefresh(executor.ForPod(pod.Namespace, pod.Name, k8s.FRRContainerName), vrf)
+	}
 	ginkgo.By(fmt.Sprintf("Checking routes %v from %s", prefixes, neigh.Name))
 	Eventually(func() error {
 		for _, prefix := range prefixes {
@@ -139,6 +147,20 @@ func ValidateNodesHaveRoutesVRF(pods []*v1.Pod, neigh frrcontainer.FRR, vrf stri
 
 func ValidateNodesHaveRoutes(pods []*v1.Pod, neigh frrcontainer.FRR, prefixes ...string) {
 	ValidateNodesHaveRoutesVRF(pods, neigh, neigh.RouterConfig.VRF, prefixes...)
+}
+
+func requestInboundRouteRefresh(executor executor.Executor, vrfName string) {
+	refresh := "clear bgp * soft in"
+	if vrfName != "" {
+		refresh = fmt.Sprintf("clear bgp vrf %s * soft in", vrfName)
+	}
+	Eventually(func() error {
+		out, err := executor.Exec("vtysh", "-d", "bgpd", "-c", refresh)
+		if err != nil {
+			return fmt.Errorf("requesting route refresh with %q: %w %s", refresh, err, out)
+		}
+		return nil
+	}, time.Minute, time.Second).ShouldNot(HaveOccurred())
 }
 
 func ValidateNodesDoNotHaveRoutes(pods []*v1.Pod, neigh frrcontainer.FRR, prefixes ...string) {
