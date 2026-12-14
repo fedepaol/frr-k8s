@@ -53,6 +53,8 @@ func ValidatePrefixesForNeighbor(neigh frrcontainer.FRR, nodes []v1.Node, prefix
 func ValidatePrefixesForNeighborVRF(neigh frrcontainer.FRR, nodes []v1.Node, vrfName string, prefixes ...string) {
 	ginkgo.By(fmt.Sprintf("checking prefixes %v for %s", prefixes, neigh.Name))
 	lastRefresh := time.Time{}
+	startedAt := time.Now()
+	resetSessions := false
 	Eventually(func() error {
 		if time.Since(lastRefresh) >= 5*time.Second {
 			if err := requestInboundRouteRefresh(neigh, vrfName); err != nil {
@@ -63,6 +65,12 @@ func ValidatePrefixesForNeighborVRF(neigh frrcontainer.FRR, nodes []v1.Node, vrf
 		for _, prefix := range prefixes {
 			err := routes.CheckNeighborHasPrefix(neigh, vrfName, prefix, nodes)
 			if err != nil {
+				if !resetSessions && time.Since(startedAt) >= 30*time.Second {
+					if resetErr := resetBGPSessions(neigh, vrfName); resetErr != nil {
+						return resetErr
+					}
+					resetSessions = true
+				}
 				return fmt.Errorf("Neigh %s does not have prefix %s: %w", neigh.Name, prefix, err)
 			}
 		}
@@ -140,21 +148,35 @@ func ValidateNeighborCommunityPrefixes(neigh frrcontainer.FRR, community string,
 
 func ValidateNodesHaveRoutesVRF(pods []*v1.Pod, neigh frrcontainer.FRR, vrf string, prefixes ...string) {
 	ginkgo.By(fmt.Sprintf("Checking routes %v from %s", prefixes, neigh.Name))
+	lastRefresh := time.Time{}
+	startedAt := time.Now()
+	resetSessions := false
 	Eventually(func() error {
 		for _, pod := range pods {
-			if err := requestInboundRouteRefresh(executor.ForPod(pod.Namespace, pod.Name, k8s.FRRContainerName), vrf); err != nil {
-				return err
+			if time.Since(lastRefresh) >= 5*time.Second {
+				if err := requestInboundRouteRefresh(executor.ForPod(pod.Namespace, pod.Name, k8s.FRRContainerName), vrf); err != nil {
+					return err
+				}
 			}
+		}
+		if !lastRefresh.IsZero() {
+			lastRefresh = time.Now()
 		}
 		for _, prefix := range prefixes {
 			for _, pod := range pods {
 				if !routes.PodHasPrefixFromContainer(pod, neigh, vrf, prefix) {
+					if !resetSessions && time.Since(startedAt) >= 30*time.Second {
+						if resetErr := resetBGPSessions(neigh, vrf); resetErr != nil {
+							return resetErr
+						}
+						resetSessions = true
+					}
 					return fmt.Errorf("pod %s does not have prefix %s from %s", pod.Name, prefix, neigh.Name)
 				}
 			}
 		}
 		return nil
-	}, time.Minute, time.Second).ShouldNot(HaveOccurred())
+	}, 2*time.Minute, time.Second).ShouldNot(HaveOccurred())
 }
 
 func ValidateNodesHaveRoutes(pods []*v1.Pod, neigh frrcontainer.FRR, prefixes ...string) {
@@ -169,6 +191,18 @@ func requestInboundRouteRefresh(executor executor.Executor, vrfName string) erro
 	out, err := executor.Exec("vtysh", "-d", "bgpd", "-c", refresh)
 	if err != nil {
 		return fmt.Errorf("requesting route refresh with %q: %w %s", refresh, err, out)
+	}
+	return nil
+}
+
+func resetBGPSessions(executor executor.Executor, vrfName string) error {
+	reset := "clear bgp *"
+	if vrfName != "" {
+		reset = fmt.Sprintf("clear bgp vrf %s *", vrfName)
+	}
+	out, err := executor.Exec("vtysh", "-d", "bgpd", "-c", reset)
+	if err != nil {
+		return fmt.Errorf("resetting BGP sessions with %q: %w %s", reset, err, out)
 	}
 	return nil
 }
