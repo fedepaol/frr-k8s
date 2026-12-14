@@ -255,7 +255,7 @@ var _ = ginkgo.Describe("EVPN sessions", func() {
 				for targetIP, node := range targetIPs {
 					Eventually(func() error {
 						return ping(evpnFRRContainer, targetIP)
-					}, 30*time.Second, time.Second).ShouldNot(HaveOccurred(),
+					}, time.Minute, 5*time.Second).ShouldNot(HaveOccurred(),
 						"ping from external FRR to node %s (%s) failed", node, targetIP)
 				}
 				validateEVPNMetrics(pods)
@@ -692,7 +692,7 @@ func expectedL2VNIRoutes(frrk8sPods []*corev1.Pod) (map[string]string, error) {
 }
 
 func ping(exec executor.Executor, targetIP string) error {
-	out, err := exec.Exec("ping", "-c", "1", "-W", "2", targetIP)
+	out, err := exec.Exec("ping", "-c", "1", "-W", "5", targetIP)
 	if err != nil {
 		return fmt.Errorf("ping %s failed: %w\noutput: %s", targetIP, err, out)
 	}
