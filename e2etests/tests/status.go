@@ -111,6 +111,10 @@ var _ = ginkgo.Describe("Exposing FRR status", func() {
 				}, 2*time.Minute, time.Second).ShouldNot(HaveOccurred())
 			}
 
+			ginkgo.By("Restarting frr-k8s pods to clear graceful-restart state")
+			err = k8s.RestartFRRK8sPods(cs)
+			Expect(err).NotTo(HaveOccurred())
+
 			s := corev1.Secret{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "neighsecret",
@@ -463,7 +467,7 @@ var _ = ginkgo.Describe("Exposing FRR status", func() {
 			_, err = cs.CoreV1().Nodes().Update(context.Background(), excludedNodePtr, metav1.UpdateOptions{})
 			Expect(err).NotTo(HaveOccurred())
 
-      ginkgo.By("Waiting that all pods of the daemonset running")
+			ginkgo.By("Waiting that all pods of the daemonset running")
 			_, err = k8s.FRRK8sDaemonSet(cs)
 			Expect(err).NotTo(HaveOccurred())
 		})
