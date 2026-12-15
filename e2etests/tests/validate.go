@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/metallb/frrk8stests/pkg/k8sclient"
+
 	frrk8sv1beta1 "github.com/metallb/frr-k8s/api/v1beta1"
 	"github.com/metallb/frrk8stests/pkg/k8s"
 	"github.com/metallb/frrk8stests/pkg/routes"
@@ -66,7 +68,11 @@ func ValidatePrefixesForNeighborVRF(neigh frrcontainer.FRR, nodes []v1.Node, vrf
 			err := routes.CheckNeighborHasPrefix(neigh, vrfName, prefix, nodes)
 			if err != nil {
 				if !resetSessions && time.Since(startedAt) >= 30*time.Second {
-					if resetErr := resetBGPSessions(neigh, vrfName); resetErr != nil {
+					resetErr := resetBGPSessions(neigh, vrfName)
+					if resetErr == nil {
+						resetErr = resetBGPSessionsOnNodes(nodes, vrfName)
+					}
+					if resetErr != nil {
 						return resetErr
 					}
 					resetSessions = true
@@ -209,6 +215,23 @@ func resetBGPSessions(executor executor.Executor, vrfName string) error {
 	out, err := executor.Exec("vtysh", "-d", "bgpd", "-c", reset)
 	if err != nil {
 		return fmt.Errorf("resetting BGP sessions with %q: %w %s", reset, err, out)
+	}
+	return nil
+}
+
+func resetBGPSessionsOnNodes(nodes []v1.Node, vrfName string) error {
+	pods, err := k8s.FRRK8sPods(k8sclient.New())
+	if err != nil {
+		return err
+	}
+	for _, node := range nodes {
+		pod, err := k8s.PodForNode(pods, node.Name)
+		if err != nil {
+			return err
+		}
+		if err := resetBGPSessions(executor.ForPod(pod.Namespace, pod.Name, k8s.FRRContainerName), vrfName); err != nil {
+			return err
+		}
 	}
 	return nil
 }
