@@ -54,6 +54,10 @@ var _ = ginkgo.Describe("Leaked routes with import vrfs should work", func() {
 		Expect(err).NotTo(HaveOccurred())
 
 		cs = k8sclient.New()
+
+		ginkgo.By("Restarting frr-k8s pods to clear graceful-restart state")
+		err = k8s.RestartFRRK8sPods(cs)
+		Expect(err).NotTo(HaveOccurred())
 	})
 
 	initNeighbors := func(useVrf bool, ipFamily ipfamily.Family) ([]*frrcontainer.FRR, config.PeersConfig, []frrk8sv1beta1.Neighbor) {
