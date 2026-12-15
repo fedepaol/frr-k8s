@@ -222,8 +222,11 @@ var _ = ginkgo.Describe("Logging", func() {
 				}
 
 				ginkgo.By("Creating a configuration with info log level")
+				sleepForMetav1Granularity()
+				configUpdateTime := metav1.Now()
 				err := updater.UpdateFRRK8sConfiguration(operatorConfig)
 				Expect(err).NotTo(HaveOccurred())
+				waitForFRRK8sConfigurationReconcile(cs, frrk8sPods, configUpdateTime)
 
 				sleepForMetav1Granularity()
 				beforeUpdateTime := metav1.Now()
@@ -296,6 +299,18 @@ var _ = ginkgo.Describe("Logging", func() {
 // see https://github.com/kubernetes/kubernetes/issues/124200.
 func sleepForMetav1Granularity() {
 	time.Sleep(1 * time.Second)
+}
+
+func waitForFRRK8sConfigurationReconcile(cs clientset.Interface, frrk8sPods []*corev1.Pod, sinceTime metav1.Time) {
+	for _, pod := range frrk8sPods {
+		Eventually(func() string {
+			logs, err := e2ek8s.PodLogsSinceTime(cs, pod, k8s.FRRK8SContainerName, &sinceTime)
+			Expect(err).NotTo(HaveOccurred())
+			return logs
+		}, pollingTimeout, pollingInterval).Should(
+			ContainSubstring(`"controller":"FRRK8sConfigurationReconciler","level":"info","end reconcile"`),
+			fmt.Sprintf("%s/%s/%s", pod.Namespace, pod.Name, k8s.FRRK8SContainerName))
+	}
 }
 
 // logLevelToFRR converts the provided level to a valid FRR log level. Returns "" for unknown levels.
