@@ -318,7 +318,7 @@ var _ = ginkgo.Describe("EVPN sessions", func() {
 					podExec := executor.ForPod(pod.Namespace, pod.Name, k8s.FRRContainerName)
 					for _, targetIP := range externalIPs {
 						Eventually(func() error {
-							return pingVRF(podExec, evpnCfg.L3VRF, targetIP)
+							return pingFromIface(podExec, evpnCfg.L3VRF, targetIP)
 						}, 30*time.Second, 2*time.Second).ShouldNot(HaveOccurred(),
 							"ping from pod %s to external FRR (%s) via VRF %s failed", pod.Name, targetIP, evpnCfg.L3VRF)
 					}
