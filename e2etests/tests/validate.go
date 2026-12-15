@@ -166,7 +166,13 @@ func ValidateNodesHaveRoutesVRF(pods []*v1.Pod, neigh frrcontainer.FRR, vrf stri
 			for _, pod := range pods {
 				if !routes.PodHasPrefixFromContainer(pod, neigh, vrf, prefix) {
 					if !resetSessions && time.Since(startedAt) >= 30*time.Second {
-						if resetErr := resetBGPSessions(neigh, vrf); resetErr != nil {
+						resetErr := resetBGPSessions(neigh, vrf)
+						for _, pod := range pods {
+							if resetErr == nil {
+								resetErr = resetBGPSessions(executor.ForPod(pod.Namespace, pod.Name, k8s.FRRContainerName), vrf)
+							}
+						}
+						if resetErr != nil {
 							return resetErr
 						}
 						resetSessions = true
