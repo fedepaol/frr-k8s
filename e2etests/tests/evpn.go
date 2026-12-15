@@ -312,6 +312,18 @@ var _ = ginkgo.Describe("EVPN sessions", func() {
 					return frr.ForContainer(evpnFRRContainer).HasEVPNType5Routes(expectedRoutes)
 				}, 30*time.Second, time.Second).ShouldNot(HaveOccurred())
 
+				externalIPs := evpnInfra.L3IPForFamily(evpnFRRContainer.Name, advertiseFamily)
+				ginkgo.By("Priming L3 data path from nodes to external FRR")
+				for _, pod := range pods {
+					podExec := executor.ForPod(pod.Namespace, pod.Name, k8s.FRRContainerName)
+					for _, targetIP := range externalIPs {
+						Eventually(func() error {
+							return pingVRF(podExec, evpnCfg.L3VRF, targetIP)
+						}, 30*time.Second, 2*time.Second).ShouldNot(HaveOccurred(),
+							"ping from pod %s to external FRR (%s) via VRF %s failed", pod.Name, targetIP, evpnCfg.L3VRF)
+					}
+				}
+
 				ginkgo.By("Validating L3 data path from external FRR to nodes via VRF")
 				for targetIP, node := range targetIPs {
 					Eventually(func() error {
