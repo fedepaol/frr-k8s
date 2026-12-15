@@ -162,6 +162,9 @@ var _ = ginkgo.Describe("Metrics", func() {
 				return nil
 			}, time.Minute, time.Second).ShouldNot(HaveOccurred(),
 				"BGP session on pod %s did not recover after reset", pod.Name)
+
+			err = requestInboundRouteRefresh(executor.ForPod(pod.Namespace, pod.Name, k8s.FRRContainerName), p.vrf)
+			Expect(err).NotTo(HaveOccurred(), "requesting route refresh on %s", pod.Name)
 		}
 
 		ginkgo.By("validating")
