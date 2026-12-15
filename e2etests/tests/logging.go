@@ -4,6 +4,7 @@ package tests
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/onsi/ginkgo/v2"
@@ -308,9 +309,19 @@ func waitForFRRK8sConfigurationReconcile(cs clientset.Interface, frrk8sPods []*c
 			Expect(err).NotTo(HaveOccurred())
 			return logs
 		}, pollingTimeout, pollingInterval).Should(
-			ContainSubstring(`"controller":"FRRK8sConfigurationReconciler","level":"info","end reconcile"`),
+			WithTransform(frrK8sConfigurationReconciled, BeTrue()),
 			fmt.Sprintf("%s/%s/%s", pod.Namespace, pod.Name, k8s.FRRK8SContainerName))
 	}
+}
+
+func frrK8sConfigurationReconciled(logs string) bool {
+	for _, line := range strings.Split(logs, "\n") {
+		if strings.Contains(line, `"controller":"FRRK8sConfigurationReconciler"`) &&
+			strings.Contains(line, `"end reconcile":"frr-k8s-system/config"`) {
+			return true
+		}
+	}
+	return false
 }
 
 // logLevelToFRR converts the provided level to a valid FRR log level. Returns "" for unknown levels.
