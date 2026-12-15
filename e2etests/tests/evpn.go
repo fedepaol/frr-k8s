@@ -251,6 +251,18 @@ var _ = ginkgo.Describe("EVPN sessions", func() {
 					}
 				}
 
+				externalIPs := evpnInfra.L2IPForFamily(evpnFRRContainer.Name, advertiseFamily)
+				ginkgo.By("Priming L2 data path from nodes to external FRR")
+				for _, pod := range pods {
+					podExec := executor.ForPod(pod.Namespace, pod.Name, k8s.FRRContainerName)
+					for _, targetIP := range externalIPs {
+						Eventually(func() error {
+							return pingFromIface(podExec, evpnL2Iface, targetIP)
+						}, 30*time.Second, 2*time.Second).ShouldNot(HaveOccurred(),
+							"ping from pod %s to external FRR (%s) via %s failed", pod.Name, targetIP, evpnL2Iface)
+					}
+				}
+
 				ginkgo.By("Validating L2 data path from external FRR to nodes")
 				for targetIP, node := range targetIPs {
 					Eventually(func() error {
@@ -695,6 +707,14 @@ func ping(exec executor.Executor, targetIP string) error {
 	out, err := exec.Exec("ping", "-c", "1", "-W", "5", targetIP)
 	if err != nil {
 		return fmt.Errorf("ping %s failed: %w\noutput: %s", targetIP, err, out)
+	}
+	return nil
+}
+
+func pingFromIface(exec executor.Executor, iface, targetIP string) error {
+	out, err := exec.Exec("ping", "-I", iface, "-c", "1", "-W", "2", targetIP)
+	if err != nil {
+		return fmt.Errorf("ping %s from interface %s failed: %w\noutput: %s", targetIP, iface, err, out)
 	}
 	return nil
 }
