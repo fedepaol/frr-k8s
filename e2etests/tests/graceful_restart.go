@@ -75,6 +75,10 @@ var _ = ginkgo.Describe("Establish BGP session with EnableGracefulRestart", func
 
 		err := cleanup(updater)
 		Expect(err).NotTo(HaveOccurred(), "cleanup config in API and infra containers")
+
+		ginkgo.By("Restarting frr-k8s pods to clear graceful-restart state")
+		err = k8s.RestartFRRK8sPods(cs)
+		Expect(err).NotTo(HaveOccurred())
 	})
 
 	ginkgo.Context("When restarting the frrk8s deamon pods", func() {
